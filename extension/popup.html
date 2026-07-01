@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=400, initial-scale=1.0">
+  <title>LoopBack AI - Local Job Autofiller</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header with Live System Status -->
+    <header class="app-header">
+      <div class="logo-area">
+        <div class="logo-icon">⚡</div>
+        <div class="logo-text">
+          <h1>LoopBack<span>AI</span></h1>
+          <span class="badge-private">Private Local Engine</span>
+        </div>
+      </div>
+      <div class="status-pills">
+        <div class="status-pill" id="status-llm" title="llama-server (Port 8080)">
+          <span class="status-dot"></span>
+          <span class="status-label">LLM: 8080</span>
+        </div>
+        <div class="status-pill" id="status-bridge" title="Notion Sync Bridge (Port 1234)">
+          <span class="status-dot"></span>
+          <span class="status-label">Bridge: 1234</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="tab-autofill">
+        <span>📋</span> Autofill Drawer
+      </button>
+      <button class="tab-btn" data-tab="tab-profile">
+        <span>👤</span> Master Profile
+      </button>
+      <button class="tab-btn" data-tab="tab-kb">
+        <span>🧠</span> Knowledge Bank
+      </button>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="content-area">
+      <!-- TAB 1: AUTOFILL & REVIEW DRAWER -->
+      <section id="tab-autofill" class="tab-pane active">
+        <!-- Job Context Card -->
+        <div class="card job-overview-card" id="job-overview" style="display: none;">
+          <div class="card-header">
+            <h3>Scraped Job Context</h3>
+            <span class="platform-badge" id="job-platform">Website</span>
+          </div>
+          <div class="job-meta">
+            <div class="meta-row">
+              <span class="meta-label">Company:</span>
+              <strong id="job-company">-</strong>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">Position:</span>
+              <strong id="job-position">-</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Initial Action / Empty State -->
+        <div class="hero-action">
+          <button id="btn-analyze" class="btn-glow primary-btn">
+            <span class="btn-icon">✨</span>
+            <span class="btn-text">Run AI Field Analysis</span>
+          </button>
+          <p class="helper-text">Scans current DOM form & answers questions using your private local profile.</p>
+        </div>
+
+        <!-- Review Drawer (Staging Area) -->
+        <div id="review-drawer" class="review-drawer" style="display: none;">
+          <div class="drawer-header">
+            <h4>Human-in-the-Loop Review</h4>
+            <span class="fields-count" id="fields-count">0 fields detected</span>
+          </div>
+          
+          <div class="fields-list" id="fields-list">
+            <!-- Dynamically populated field review cards -->
+          </div>
+
+          <div class="kb-option">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-save-kb" checked>
+              <span class="checkmark"></span>
+              <span>Learn corrections to local Knowledge Bank</span>
+            </label>
+          </div>
+
+          <div class="drawer-actions">
+            <button id="btn-confirm-fill" class="btn-success">
+              <span>⚡ Confirm & Fill Live Form</span>
+            </button>
+            <button id="btn-sync-notion" class="btn-notion">
+              <span>📌 Sync Application to Notion</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: MASTER PROFILE -->
+      <section id="tab-profile" class="tab-pane">
+        <div class="profile-header">
+          <h3>Your Master Resume Profile</h3>
+          <button id="btn-save-profile" class="btn-small">Save Profile</button>
+        </div>
+        <form id="profile-form" class="form-grid">
+          <div class="form-group">
+            <label for="prof-fullname">Full Name</label>
+            <input type="text" id="prof-fullname" placeholder="Alex Rivera">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="prof-email">Email Address</label>
+              <input type="email" id="prof-email" placeholder="alex@example.com">
+            </div>
+            <div class="form-group">
+              <label for="prof-phone">Phone Number</label>
+              <input type="text" id="prof-phone" placeholder="+1 (555) 234-5678">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="prof-linkedin">LinkedIn Profile URL</label>
+            <input type="url" id="prof-linkedin" placeholder="https://linkedin.com/in/alexrivera">
+          </div>
+          <div class="form-group">
+            <label for="prof-github">GitHub / Portfolio URL</label>
+            <input type="url" id="prof-github" placeholder="https://github.com/alexrivera">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="prof-yoe">Years of Experience</label>
+              <input type="text" id="prof-yoe" placeholder="5+ years">
+            </div>
+            <div class="form-group">
+              <label for="prof-salary">Expected Salary</label>
+              <input type="text" id="prof-salary" placeholder="$140k - $160k USD">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="prof-notice">Notice Period</label>
+              <input type="text" id="prof-notice" placeholder="2 weeks">
+            </div>
+            <div class="form-group">
+              <label for="prof-sponsorship">Sponsorship Required?</label>
+              <select id="prof-sponsorship">
+                <option value="No">No, authorized to work</option>
+                <option value="Yes">Yes, require H1B/visa sponsorship</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="prof-summary">Professional Summary / Pitch</label>
+            <textarea id="prof-summary" rows="3" placeholder="Senior Full Stack Engineer with 5+ years building scalable web apps..."></textarea>
+          </div>
+          <div class="form-group">
+            <label for="prof-skills">Core Technical Skills (comma separated)</label>
+            <input type="text" id="prof-skills" placeholder="JavaScript, Node.js, React, TypeScript, C++, Express">
+          </div>
+        </form>
+      </section>
+
+      <!-- TAB 3: KNOWLEDGE BANK -->
+      <section id="tab-kb" class="tab-pane">
+        <div class="kb-header">
+          <h3>Local Knowledge Bank</h3>
+          <p class="kb-subtitle">Rules learned automatically when you correct AI answers.</p>
+        </div>
+        
+        <div class="add-rule-card">
+          <h4>Add Custom Rule</h4>
+          <div class="rule-inputs">
+            <input type="text" id="kb-question" placeholder="Question / Field label (e.g. Relocate?)">
+            <input type="text" id="kb-answer" placeholder="Your Exact Answer">
+            <button id="btn-add-kb" class="btn-small">+</button>
+          </div>
+        </div>
+
+        <div id="kb-rules-list" class="kb-rules-list">
+          <!-- Dynamic rules -->
+        </div>
+      </section>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden">
+      <span id="toast-message">Notification</span>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
