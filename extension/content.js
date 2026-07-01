@@ -32,46 +32,6 @@
     return results;
   }
 
-  // ==========================================
-  // 2. VISUAL FILE DROP HIGHLIGHTER
-  // ==========================================
-  /**
-   * Scans for `<input type="file">` containers and applies an amber highlight.
-   */
-  function highlightFileDropZones() {
-    const fileInputs = scanDOMRecursively(document, el => el.tagName === 'INPUT' && el.type === 'file');
-    
-    for (const input of fileInputs) {
-      // Find suitable visual parent container
-      const container = input.closest('label, div.dropzone, div[class*="drop"], div[class*="upload"], form') || input.parentElement;
-      if (container && !container.classList.contains('loopback-file-drop-container')) {
-        container.classList.add('loopback-file-drop-container');
-
-        // Ensure container position supports absolute badge positioning
-        const style = window.getComputedStyle(container);
-        if (style.position === 'static') {
-          container.style.position = 'relative';
-        }
-
-        // Add visual badge if not already present
-        if (!container.querySelector('.loopback-file-badge')) {
-          const badge = document.createElement('div');
-          badge.className = 'loopback-file-badge';
-          badge.innerHTML = '⚡ Resume Drop Zone';
-          container.appendChild(badge);
-        }
-      }
-    }
-  }
-
-  // Run immediately and observe DOM mutations for SPAs
-  highlightFileDropZones();
-  const mutationObserver = new MutationObserver(() => {
-    highlightFileDropZones();
-  });
-  if (document.body) {
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
-  }
 
   // ==========================================
   // 3. EVENT SPOOFING (REACT / VUE BYPASS)
@@ -293,6 +253,36 @@
     };
   };
 
+  window.__loopbackFillForm = function(fillData) {
+    let filledCount = 0;
+    for (const [uniqueId, value] of Object.entries(fillData)) {
+      if (value === undefined || value === null || value === '' || value === '[NEED_INPUT]') continue;
+      const targetElements = scanDOMRecursively(
+        document,
+        el => el.dataset.loopbackId === uniqueId || el.id === uniqueId || el.name === uniqueId
+      );
+      if (targetElements.length > 0) {
+        const el = targetElements[0];
+        if (el.tagName === 'SELECT') {
+          const options = Array.from(el.options);
+          const matchedOpt = options.find(o => 
+            o.text.toLowerCase().includes(String(value).toLowerCase()) ||
+            o.value.toLowerCase() === String(value).toLowerCase()
+          );
+          if (matchedOpt) {
+            el.value = matchedOpt.value;
+            triggerInputEvents(el, matchedOpt.value);
+            filledCount++;
+          }
+        } else {
+          triggerInputEvents(el, value);
+          filledCount++;
+        }
+      }
+    }
+    return filledCount;
+  };
+
   // ==========================================
   // 5. JOB DESCRIPTION & METADATA SCRAPER
   // ==========================================
@@ -386,7 +376,6 @@
     if (request.action === 'SCAN_FORM') {
       const fields = scanFormFields();
       const metadata = scrapeJobMetadata();
-      highlightFileDropZones();
       sendResponse({ success: true, fields, metadata });
       return true;
     }
@@ -430,4 +419,471 @@
       return true;
     }
   });
+
+  // ==========================================
+  // 7. FLOATING SIDEBAR LAUNCHER & DRAWER
+  // ==========================================
+  if (window.top === window) {
+    function injectSidebarWidget() {
+      if (document.getElementById('loopback-ai-sidebar-root')) return;
+
+      const host = document.createElement('div');
+      host.id = 'loopback-ai-sidebar-root';
+      host.style.position = 'fixed';
+      host.style.top = '0';
+      host.style.right = '0';
+      host.style.width = '0';
+      host.style.height = '0';
+      host.style.zIndex = '2147483647';
+      host.style.pointerEvents = 'none';
+
+      const shadow = host.attachShadow({ mode: 'open' });
+
+      shadow.innerHTML = `
+        <style>
+          :host {
+            all: initial;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+          }
+          .launcher-pill {
+            position: fixed;
+            top: 180px;
+            right: 0;
+            z-index: 2147483646;
+            background: linear-gradient(180deg, #0f172a, #1e293b);
+            border: 1px solid #38bdf8;
+            border-right: none;
+            color: #ffffff;
+            border-radius: 10px 0 0 10px;
+            padding: 14px 8px;
+            width: 44px;
+            min-height: 96px;
+            cursor: pointer;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            box-shadow: -4px 0 20px rgba(56, 189, 248, 0.3);
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            user-select: none;
+          }
+          .launcher-pill:hover {
+            width: 50px;
+            background: linear-gradient(180deg, #1e293b, #334155);
+            box-shadow: -6px 0 25px rgba(56, 189, 248, 0.55);
+          }
+          .launcher-icon {
+            font-size: 18px;
+            filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.6));
+          }
+          .launcher-text {
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            color: #38bdf8;
+            text-transform: uppercase;
+          }
+          .drawer-container {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: 385px;
+            height: 100vh;
+            z-index: 2147483647;
+            background: #ffffff;
+            box-shadow: -8px 0 30px rgba(0, 0, 0, 0.15);
+            transform: translateX(100%);
+            transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+          }
+          .drawer-container.open {
+            transform: translateX(0);
+          }
+          .drawer-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+            overflow-y: auto;
+          }
+        </style>
+        <div class="launcher-pill" id="pill" title="Open LoopBack AI Assistant">
+          <span class="launcher-icon">⚡</span>
+          <span class="launcher-text">LoopBack</span>
+        </div>
+        <div class="drawer-container" id="drawer">
+          <div class="drawer-content" id="drawer-content"></div>
+        </div>
+      `;
+
+      document.body.appendChild(host);
+
+      const pill = shadow.getElementById('pill');
+      const drawer = shadow.getElementById('drawer');
+      const drawerContent = shadow.getElementById('drawer-content');
+      let isOpen = false;
+      let isLoaded = false;
+
+      async function renderDirectSidebar() {
+        if (isLoaded) return;
+        try {
+          const [htmlRes, cssRes] = await Promise.all([
+            fetch(chrome.runtime.getURL('popup.html')),
+            fetch(chrome.runtime.getURL('popup.css'))
+          ]);
+          const htmlText = await htmlRes.text();
+          const cssText = await cssRes.text();
+
+          const bodyMatch = htmlText.match(/<body>([\s\S]*?)<\/body>/i);
+          const bodyContent = bodyMatch ? bodyMatch[1] : htmlText;
+
+          drawerContent.innerHTML = `
+            <style>
+              ${cssText}
+              .app-container {
+                width: 100% !important;
+                min-height: 100vh !important;
+                height: auto !important;
+                background-color: #ffffff !important;
+                color: #0f172a !important;
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+                box-sizing: border-box !important;
+                overflow-x: hidden !important;
+              }
+              .status-pills { display: none !important; }
+              .sidebar-close-btn { display: flex !important; }
+            </style>
+            ${bodyContent}
+          `;
+
+          initSidebarLogic(shadow);
+          isLoaded = true;
+        } catch (err) {
+          console.error('Failed to load LoopBack AI sidebar content:', err);
+        }
+      }
+
+      function initSidebarLogic(root) {
+        // Tabs
+        const tabBtns = root.querySelectorAll('.tab-btn');
+        const tabPanes = root.querySelectorAll('.tab-pane');
+        tabBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            tabBtns.forEach(b => b.classList.remove('active'));
+            tabPanes.forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            const target = root.querySelector('#' + btn.dataset.tab);
+            if (target) target.classList.add('active');
+          });
+        });
+
+        // Close button
+        const btnClose = root.querySelector('#btn-close-sidebar');
+        if (btnClose) btnClose.addEventListener('click', () => toggleSidebar(false));
+
+        // Toast
+        function showToast(msg) {
+          const toast = root.querySelector('#toast');
+          const msgEl = root.querySelector('#toast-message');
+          if (toast && msgEl) {
+            msgEl.innerText = msg;
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 2500);
+          }
+        }
+
+        const profFields = {
+          fullName: root.querySelector('#prof-fullname'),
+          email: root.querySelector('#prof-email'),
+          phone: root.querySelector('#prof-phone'),
+          linkedin: root.querySelector('#prof-linkedin'),
+          github: root.querySelector('#prof-github'),
+          yearsOfExperience: root.querySelector('#prof-yoe'),
+          salaryExpectation: root.querySelector('#prof-salary'),
+          noticePeriod: root.querySelector('#prof-notice'),
+          sponsorship: root.querySelector('#prof-sponsorship'),
+          summary: root.querySelector('#prof-summary'),
+          skills: root.querySelector('#prof-skills')
+        };
+
+        let masterProfile = {};
+        let knowledgeBank = {};
+
+        async function loadData() {
+          const data = await chrome.storage.local.get(['profile', 'knowledgeBank']);
+          masterProfile = data.profile || {
+            fullName: 'Alex Rivera',
+            email: 'alex@example.com',
+            phone: '+1 (555) 234-5678',
+            linkedin: 'https://linkedin.com/in/alexrivera',
+            github: 'https://github.com/alexrivera',
+            yearsOfExperience: '5+ years',
+            salaryExpectation: '$140k - $160k USD',
+            noticePeriod: '2 weeks',
+            sponsorship: 'No',
+            summary: 'Senior Full Stack Engineer with 5+ years building scalable web apps with Node.js, React, and local AI integrations.',
+            skills: 'JavaScript, TypeScript, React, Node.js, Express, C++, Python, SQL'
+          };
+          knowledgeBank = data.knowledgeBank || {};
+
+          for (const [key, el] of Object.entries(profFields)) {
+            if (el && masterProfile[key]) el.value = masterProfile[key];
+          }
+          renderKB();
+        }
+
+        function renderKB() {
+          const list = root.querySelector('#kb-rules-list');
+          if (!list) return;
+          list.innerHTML = '';
+          const entries = Object.entries(knowledgeBank);
+          if (entries.length === 0) {
+            list.innerHTML = '<p class="helper-text">No custom rules learned yet.</p>';
+            return;
+          }
+          for (const [q, a] of entries) {
+            const item = document.createElement('div');
+            item.className = 'rule-item';
+            item.innerHTML = `
+              <div>
+                <div class="rule-q">${q}</div>
+                <div class="rule-a">${a}</div>
+              </div>
+              <button class="btn-del-rule" data-rule="${q}" title="Delete rule">✕</button>
+            `;
+            list.appendChild(item);
+          }
+          list.querySelectorAll('.btn-del-rule').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+              delete knowledgeBank[e.target.dataset.rule];
+              await chrome.storage.local.set({ knowledgeBank });
+              renderKB();
+              showToast('Rule deleted');
+            });
+          });
+        }
+
+        const btnSaveProf = root.querySelector('#btn-save-profile');
+        if (btnSaveProf) {
+          btnSaveProf.addEventListener('click', async (e) => {
+            e.preventDefault();
+            for (const [key, el] of Object.entries(profFields)) {
+              if (el) masterProfile[key] = el.value.trim();
+            }
+            await chrome.storage.local.set({ profile: masterProfile });
+            showToast('✅ Master Profile Saved!');
+          });
+        }
+
+        const btnAddKb = root.querySelector('#btn-add-kb');
+        if (btnAddKb) {
+          btnAddKb.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const q = root.querySelector('#kb-question')?.value.trim();
+            const a = root.querySelector('#kb-answer')?.value.trim();
+            if (!q || !a) {
+              showToast('Please enter both question and answer.');
+              return;
+            }
+            knowledgeBank[q] = a;
+            await chrome.storage.local.set({ knowledgeBank });
+            if (root.querySelector('#kb-question')) root.querySelector('#kb-question').value = '';
+            if (root.querySelector('#kb-answer')) root.querySelector('#kb-answer').value = '';
+            renderKB();
+            showToast('Rule added to Knowledge Bank!');
+          });
+        }
+
+        // AI Analysis Button
+        const btnAnalyze = root.querySelector('#btn-analyze');
+        if (btnAnalyze) {
+          btnAnalyze.addEventListener('click', async () => {
+            btnAnalyze.disabled = true;
+            btnAnalyze.innerHTML = `<span class="btn-icon">⚙️</span><span class="btn-text">Scanning & Analyzing...</span>`;
+
+            const scanResult = typeof window.__loopbackScanForm === 'function' ? window.__loopbackScanForm() : { fields: [], metadata: null };
+            const fields = scanResult.fields || [];
+            const jobMetadata = scanResult.metadata || null;
+
+            if (!fields || fields.length === 0) {
+              showToast('No input fields detected on this page.');
+              btnAnalyze.disabled = false;
+              btnAnalyze.innerHTML = `<span class="btn-icon">✨</span><span class="btn-text">Run AI Field Analysis</span>`;
+              return;
+            }
+
+            chrome.runtime.sendMessage({
+              action: 'ANALYZE_FIELDS',
+              fields,
+              jobMetadata,
+              profile: masterProfile,
+              knowledgeBank
+            }, res => {
+              btnAnalyze.disabled = false;
+              btnAnalyze.innerHTML = `<span class="btn-icon">✨</span><span class="btn-text">Run AI Field Analysis</span>`;
+              if (!res || !res.answers) {
+                showToast('Error interpreting fields.');
+                return;
+              }
+
+              const reviewDrawer = root.querySelector('#review-drawer');
+              const fieldsList = root.querySelector('#fields-list');
+              const fieldsCount = root.querySelector('#fields-count');
+              if (reviewDrawer && fieldsList) {
+                fieldsList.innerHTML = '';
+                fieldsCount.innerText = `${fields.length} fields detected`;
+
+                const mappedFields = fields.filter(item => (res.answers[item.identifier] || '[NEED_INPUT]') !== '[NEED_INPUT]');
+                const reviewFields = fields.filter(item => (res.answers[item.identifier] || '[NEED_INPUT]') === '[NEED_INPUT]');
+
+                // 1. Mapped Group Card (Emerald)
+                if (mappedFields.length > 0) {
+                  const mappedCard = document.createElement('div');
+                  mappedCard.className = 'mapped-group-card';
+                  
+                  let mappedHTML = `
+                    <div class="mapped-card-header">
+                      <span class="mapped-card-title">✓ Extracted & Mapped</span>
+                      <span class="mapped-badge">MAPPED</span>
+                    </div>
+                  `;
+
+                  mappedFields.forEach((item) => {
+                    const ans = res.answers[item.identifier];
+                    const label = item.label || item.id || 'Field';
+                    mappedHTML += `
+                      <div class="mapped-row">
+                        <span class="mapped-row-label" title="${label}">${label}</span>
+                        <span class="mapped-row-val">${ans}</span>
+                        <input type="hidden" class="field-input" data-id="${item.identifier}" value="${ans}">
+                      </div>
+                    `;
+                  });
+
+                  mappedCard.innerHTML = mappedHTML;
+                  fieldsList.appendChild(mappedCard);
+                }
+
+                // 2. Review Cards (Orange)
+                reviewFields.forEach((item, idx) => {
+                  const label = item.label || item.id || 'Field ' + (idx + 1);
+                  const card = document.createElement('div');
+                  card.className = 'review-card';
+                  
+                  let cardHTML = `
+                    <div class="review-card-header">
+                      <span class="review-card-title">⚠️ ${label}</span>
+                      <span class="review-badge">REVIEW</span>
+                    </div>
+                    <p class="review-desc">Please review or select value for this field:</p>
+                  `;
+                  card.innerHTML = cardHTML;
+
+                  if (item.type === 'select-one' || item.type === 'select' || (item.options && item.options.length > 0)) {
+                    const select = document.createElement('select');
+                    select.className = 'field-input';
+                    select.dataset.id = item.identifier;
+                    const defaultOpt = document.createElement('option');
+                    defaultOpt.value = '';
+                    defaultOpt.text = 'Select option...';
+                    select.appendChild(defaultOpt);
+
+                    for (const opt of item.options) {
+                      const optionEl = document.createElement('option');
+                      optionEl.value = opt;
+                      optionEl.text = opt;
+                      select.appendChild(optionEl);
+                    }
+                    card.appendChild(select);
+                  } else {
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.className = 'field-input';
+                    input.dataset.id = item.identifier;
+                    input.value = '';
+                    input.placeholder = 'Enter value manually...';
+                    card.appendChild(input);
+                  }
+
+                  fieldsList.appendChild(card);
+                });
+
+                reviewDrawer.style.display = 'block';
+              }
+            });
+          });
+        }
+
+        // Confirm Fill
+        const btnConfirm = root.querySelector('#btn-confirm-fill');
+        if (btnConfirm) {
+          btnConfirm.addEventListener('click', async () => {
+            const inputs = root.querySelectorAll('.field-input');
+            const answers = {};
+            inputs.forEach(inp => {
+              if (inp.dataset.id) answers[inp.dataset.id] = inp.value;
+            });
+            if (typeof window.__loopbackFillForm === 'function') {
+              const count = window.__loopbackFillForm(answers);
+              showToast(`⚡ Populated ${count} fields on webpage!`);
+            }
+          });
+        }
+
+        // Server Health Status
+        function pingStatus() {
+          const statusLlm = root.querySelector('#status-llm');
+          const statusBridge = root.querySelector('#status-bridge');
+          chrome.runtime.sendMessage({ action: 'CHECK_HEALTH' }, res => {
+            if (statusLlm) {
+              if (chrome.runtime.lastError || !res || !res.online) statusLlm.classList.remove('online');
+              else statusLlm.classList.add('online');
+            }
+          });
+          fetch('http://localhost:1234/health').then(r => {
+            if (statusBridge) statusBridge.classList.add('online');
+          }).catch(() => {
+            if (statusBridge) statusBridge.classList.remove('online');
+          });
+        }
+
+        loadData();
+        pingStatus();
+      }
+
+      function toggleSidebar(forceState) {
+        isOpen = forceState !== undefined ? forceState : !isOpen;
+        if (isOpen) {
+          renderDirectSidebar();
+          drawer.classList.add('open');
+          pill.style.transform = 'translateX(100%)';
+        } else {
+          drawer.classList.remove('open');
+          pill.style.transform = 'translateX(0)';
+        }
+      }
+
+      pill.addEventListener('click', () => toggleSidebar(true));
+
+      chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+        if (request.action === 'TOGGLE_SIDEBAR') {
+          toggleSidebar();
+          sendResponse({ open: isOpen });
+        }
+      });
+    }
+
+    if (document.body) {
+      injectSidebarWidget();
+    } else {
+      window.addEventListener('DOMContentLoaded', injectSidebarWidget);
+    }
+  }
 })();

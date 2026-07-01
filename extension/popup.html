@@ -4,9 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=400, initial-scale=1.0">
   <title>LoopBack AI - Local Job Autofiller</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -14,28 +11,30 @@
     <!-- Header with Live System Status -->
     <header class="app-header">
       <div class="logo-area">
-        <div class="logo-icon">⚡</div>
+        <div class="logo-icon">⚙️</div>
         <div class="logo-text">
-          <h1>LoopBack<span>AI</span></h1>
-          <span class="badge-private">Private Local Engine</span>
+          <h1>AI Mapping</h1>
         </div>
       </div>
-      <div class="status-pills">
-        <div class="status-pill" id="status-llm" title="llama-server (Port 8080)">
-          <span class="status-dot"></span>
-          <span class="status-label">LLM: 8080</span>
+      <div class="header-actions">
+        <div class="status-pills">
+          <div class="status-pill" id="status-llm" title="llama-server (Port 8080)">
+            <span class="status-dot"></span>
+            <span class="status-label">LLM: 8080</span>
+          </div>
+          <div class="status-pill" id="status-bridge" title="Notion Sync Bridge (Port 1234)">
+            <span class="status-dot"></span>
+            <span class="status-label">Bridge: 1234</span>
+          </div>
         </div>
-        <div class="status-pill" id="status-bridge" title="Notion Sync Bridge (Port 1234)">
-          <span class="status-dot"></span>
-          <span class="status-label">Bridge: 1234</span>
-        </div>
+        <button id="btn-close-sidebar" class="sidebar-close-btn" style="display: none;" title="Collapse Sidebar">✕</button>
       </div>
     </header>
 
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="tab-autofill">
-        <span>📋</span> Autofill Drawer
+        <span>📋</span> AI Mapping
       </button>
       <button class="tab-btn" data-tab="tab-profile">
         <span>👤</span> Master Profile
@@ -79,7 +78,7 @@
         <!-- Review Drawer (Staging Area) -->
         <div id="review-drawer" class="review-drawer" style="display: none;">
           <div class="drawer-header">
-            <h4>Human-in-the-Loop Review</h4>
+            <h4>Review and approve extracted fields before filling.</h4>
             <span class="fields-count" id="fields-count">0 fields detected</span>
           </div>
           
@@ -90,14 +89,13 @@
           <div class="kb-option">
             <label class="checkbox-label">
               <input type="checkbox" id="chk-save-kb" checked>
-              <span class="checkmark"></span>
               <span>Learn corrections to local Knowledge Bank</span>
             </label>
           </div>
 
           <div class="drawer-actions">
             <button id="btn-confirm-fill" class="btn-success">
-              <span>⚡ Confirm & Fill Live Form</span>
+              <span>✨ Autofill Approved Fields</span>
             </button>
             <button id="btn-sync-notion" class="btn-notion">
               <span>📌 Sync Application to Notion</span>

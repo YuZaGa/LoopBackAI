@@ -204,4 +204,58 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     return true; // Keep message channel open for async sendResponse
   }
+
+  if (request.action === 'SIDEBAR_SCAN_FORM') {
+    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+      const targetTabId = sender.tab ? sender.tab.id : (tabs && tabs[0] ? tabs[0].id : null);
+      if (!targetTabId) {
+        sendResponse({ error: 'No target tab found' });
+        return;
+      }
+
+      chrome.scripting.executeScript({
+        target: { tabId: targetTabId, allFrames: true },
+        func: () => window.__loopbackScanForm && window.__loopbackScanForm()
+      }, async (frameResults) => {
+        let allFields = [];
+        let primaryMetadata = null;
+
+        if (frameResults && frameResults.length > 0) {
+          for (const res of frameResults) {
+            if (res.result && res.result.fields && res.result.fields.length > 0) {
+              allFields.push(...res.result.fields);
+            }
+            if (res.result && res.result.metadata) {
+              if (res.frameId === 0 || !primaryMetadata) {
+                const pos = res.result.metadata.position || '';
+                if (!pos.toLowerCase().includes('recaptcha') && !pos.toLowerCase().includes('turnstile')) {
+                  primaryMetadata = res.result.metadata;
+                }
+              }
+            }
+          }
+        }
+
+        sendResponse({ success: true, fields: allFields, metadata: primaryMetadata, tabId: targetTabId });
+      });
+    });
+    return true;
+  }
+
+  if (request.action === 'SIDEBAR_FILL_FORM') {
+    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+      const targetTabId = sender.tab ? sender.tab.id : (tabs && tabs[0] ? tabs[0].id : null);
+      if (!targetTabId) {
+        sendResponse({ success: false });
+        return;
+      }
+      chrome.tabs.sendMessage(targetTabId, {
+        action: 'FILL_FORM',
+        fillData: request.fillData
+      }, response => {
+        sendResponse(response || { success: false });
+      });
+    });
+    return true;
+  }
 });

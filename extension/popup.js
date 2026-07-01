@@ -4,6 +4,18 @@
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
+  const isSidebarMode = window.location.search.includes('mode=sidebar') || window.parent !== window;
+  const btnCloseSidebar = document.getElementById('btn-close-sidebar');
+  if (isSidebarMode) {
+    document.body.classList.add('sidebar-mode');
+    if (btnCloseSidebar) {
+      btnCloseSidebar.style.display = 'flex';
+      btnCloseSidebar.addEventListener('click', () => {
+        window.parent.postMessage({ action: 'LOOPBACK_CLOSE_SIDEBAR' }, '*');
+      });
+    }
+  }
+
   // State variables
   let currentFields = [];
   let currentMetadata = null;
@@ -181,69 +193,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     btnAnalyze.disabled = true;
 
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab) throw new Error('No active tab found');
-
-      // 1. Scan DOM forms across all frames (including cross-origin iframes & modals)
-      chrome.scripting.executeScript({
-        target: { tabId: tab.id, allFrames: true },
-        func: () => window.__loopbackScanForm && window.__loopbackScanForm()
-      }, async (frameResults) => {
-        let allFields = [];
-        let primaryMetadata = null;
-
-        if (frameResults && frameResults.length > 0) {
-          for (const res of frameResults) {
-            if (res.result && res.result.fields && res.result.fields.length > 0) {
-              allFields.push(...res.result.fields);
-            }
-            if (res.result && res.result.metadata) {
-              // Prioritize main frame (frameId 0) metadata
-              if (res.frameId === 0 || !primaryMetadata) {
-                const pos = res.result.metadata.position || '';
-                if (!pos.toLowerCase().includes('recaptcha') && !pos.toLowerCase().includes('turnstile')) {
-                  primaryMetadata = res.result.metadata;
-                }
-              }
-            }
-          }
-        }
-
-        // Fallback to standard message if executeScript didn't find fields
-        if (allFields.length === 0) {
-          await new Promise(resolve => {
-            chrome.tabs.sendMessage(tab.id, { action: 'SCAN_FORM' }, response => {
-              if (response && response.fields) {
-                allFields = response.fields;
-                primaryMetadata = response.metadata;
-              }
-              resolve();
-            });
-          });
-        }
-
-        if (allFields.length === 0) {
+      const handleScanResult = (allFields, primaryMetadata, url) => {
+        if (!allFields || allFields.length === 0) {
           btnAnalyze.innerHTML = '<span class="btn-icon">✨</span><span class="btn-text">Run AI Field Analysis</span>';
           btnAnalyze.disabled = false;
           showToast('No form fields detected on this page.');
           return;
         }
 
-        // Remove duplicate field IDs if identical elements exist across frame boundaries
         const uniqueFieldsMap = new Map();
         for (const f of allFields) {
           uniqueFieldsMap.set(f.identifier, f);
         }
         currentFields = Array.from(uniqueFieldsMap.values());
-        currentMetadata = primaryMetadata || { companyName: 'Unknown', position: 'Job Application', platform: 'Website', jobDescription: '', jobUrl: tab.url };
+        currentMetadata = primaryMetadata || { companyName: 'Unknown', position: 'Job Application', platform: 'Website', jobDescription: '', jobUrl: url };
 
-        // Display job context
         jobPlatform.innerText = currentMetadata.platform;
         jobCompany.innerText = currentMetadata.companyName;
         jobPosition.innerText = currentMetadata.position;
         jobOverview.style.display = 'block';
 
-        // 2. Send to background for LLM / Heuristic inference
         chrome.runtime.sendMessage({
           action: 'ANALYZE_FIELDS',
           fields: currentFields,
@@ -263,6 +232,60 @@ document.addEventListener('DOMContentLoaded', async () => {
           renderReviewDrawer();
           showToast(`Analyzed ${currentFields.length} fields (${llmRes.mode})`);
         });
+      };
+
+      if (isSidebarMode) {
+        chrome.runtime.sendMessage({ action: 'SIDEBAR_SCAN_FORM' }, res => {
+          if (res && res.success) {
+            handleScanResult(res.fields, res.metadata, window.location.href);
+          } else {
+            btnAnalyze.innerHTML = '<span class="btn-icon">✨</span><span class="btn-text">Run AI Field Analysis</span>';
+            btnAnalyze.disabled = false;
+            showToast('Scan failed.');
+          }
+        });
+        return;
+      }
+
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab) throw new Error('No active tab found');
+
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: () => window.__loopbackScanForm && window.__loopbackScanForm()
+      }, async (frameResults) => {
+        let allFields = [];
+        let primaryMetadata = null;
+
+        if (frameResults && frameResults.length > 0) {
+          for (const res of frameResults) {
+            if (res.result && res.result.fields && res.result.fields.length > 0) {
+              allFields.push(...res.result.fields);
+            }
+            if (res.result && res.result.metadata) {
+              if (res.frameId === 0 || !primaryMetadata) {
+                const pos = res.result.metadata.position || '';
+                if (!pos.toLowerCase().includes('recaptcha') && !pos.toLowerCase().includes('turnstile')) {
+                  primaryMetadata = res.result.metadata;
+                }
+              }
+            }
+          }
+        }
+
+        if (allFields.length === 0) {
+          await new Promise(resolve => {
+            chrome.tabs.sendMessage(tab.id, { action: 'SCAN_FORM' }, response => {
+              if (response && response.fields) {
+                allFields = response.fields;
+                primaryMetadata = response.metadata;
+              }
+              resolve();
+            });
+          });
+        }
+
+        handleScanResult(allFields, primaryMetadata, tab.url);
       });
     } catch (err) {
       btnAnalyze.innerHTML = '<span class="btn-icon">✨</span><span class="btn-text">Run AI Field Analysis</span>';
@@ -275,47 +298,68 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 5. RENDER REVIEW DRAWER
   // ==========================================
   function renderReviewDrawer() {
-    fieldsCount.innerText = `${currentFields.length} fields analyzed`;
+    fieldsCount.innerText = `${currentFields.length} fields detected`;
     fieldsList.innerHTML = '';
 
-    for (const field of currentFields) {
-      const answer = currentAnswers[field.identifier] || '[NEED_INPUT]';
-      const isNeedInput = answer === '[NEED_INPUT]';
-      const isFastTrack = Boolean(field.fastTrackCategory);
+    const mappedFields = currentFields.filter(item => (currentAnswers[item.identifier] || '[NEED_INPUT]') !== '[NEED_INPUT]');
+    const reviewFields = currentFields.filter(item => (currentAnswers[item.identifier] || '[NEED_INPUT]') === '[NEED_INPUT]');
 
-      let badgeClass = 'ai';
-      let badgeText = 'AI Guess';
-      if (isFastTrack) {
-        badgeClass = 'fast';
-        badgeText = 'Fast-Track';
-      } else if (isNeedInput) {
-        badgeClass = 'warn';
-        badgeText = 'Need Input';
-      }
-
-      const card = document.createElement('div');
-      card.className = `field-item ${isNeedInput ? 'need-input' : ''} ${isFastTrack ? 'fast-track' : ''}`;
+    // 1. Mapped Group Card (Emerald)
+    if (mappedFields.length > 0) {
+      const mappedCard = document.createElement('div');
+      mappedCard.className = 'mapped-group-card';
       
-      card.innerHTML = `
-        <div class="field-top">
-          <span class="field-label" title="${escapeHtml(field.label)}">${escapeHtml(field.label)}</span>
-          <span class="field-badge ${badgeClass}">${badgeText}</span>
+      let mappedHTML = `
+        <div class="mapped-card-header">
+          <span class="mapped-card-title">✓ Extracted & Mapped</span>
+          <span class="mapped-badge">MAPPED</span>
         </div>
       `;
+
+      mappedFields.forEach((item) => {
+        const ans = currentAnswers[item.identifier];
+        const label = escapeHtml(item.label || item.identifier || 'Field');
+        mappedHTML += `
+          <div class="mapped-row">
+            <span class="mapped-row-label" title="${label}">${label}</span>
+            <span class="mapped-row-val">${escapeHtml(ans)}</span>
+            <input type="hidden" class="field-input" data-id="${escapeHtml(item.identifier)}" value="${escapeHtml(ans)}">
+          </div>
+        `;
+      });
+
+      mappedCard.innerHTML = mappedHTML;
+      fieldsList.appendChild(mappedCard);
+    }
+
+    // 2. Review Cards (Orange)
+    reviewFields.forEach((field, idx) => {
+      const label = escapeHtml(field.label || field.identifier || 'Field ' + (idx + 1));
+      const card = document.createElement('div');
+      card.className = 'review-card';
+      
+      let cardHTML = `
+        <div class="review-card-header">
+          <span class="review-card-title">⚠️ ${label}</span>
+          <span class="review-badge">REVIEW</span>
+        </div>
+        <p class="review-desc">Please review or select value for this field:</p>
+      `;
+      card.innerHTML = cardHTML;
 
       if (field.type === 'select-one' || field.type === 'select' || (field.options && field.options.length > 0)) {
         const select = document.createElement('select');
         select.className = 'field-input';
         select.dataset.id = field.identifier;
-        
-        // Add options
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.text = 'Select option...';
+        select.appendChild(defaultOpt);
+
         for (const opt of field.options) {
           const optionEl = document.createElement('option');
           optionEl.value = opt;
           optionEl.text = opt;
-          if (opt.toLowerCase() === String(answer).toLowerCase()) {
-            optionEl.selected = true;
-          }
           select.appendChild(optionEl);
         }
         card.appendChild(select);
@@ -324,13 +368,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         input.type = 'text';
         input.className = 'field-input';
         input.dataset.id = field.identifier;
-        input.value = isNeedInput ? '' : answer;
-        input.placeholder = isNeedInput ? 'Please enter value manually...' : '';
+        input.value = '';
+        input.placeholder = 'Enter value manually...';
         card.appendChild(input);
       }
 
       fieldsList.appendChild(card);
-    }
+    });
 
     // Bind input listeners to update currentAnswers state
     fieldsList.querySelectorAll('.field-input').forEach(input => {
@@ -373,6 +417,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         await chrome.storage.local.set({ knowledgeBank });
         renderKnowledgeBank();
       }
+    }
+
+    if (isSidebarMode) {
+      chrome.runtime.sendMessage({
+        action: 'SIDEBAR_FILL_FORM',
+        fillData: currentAnswers
+      }, response => {
+        if (response && response.success) {
+          showToast(`⚡ Populated ${response.filledCount} fields on webpage!`);
+        } else {
+          showToast('Failed to fill webpage fields.');
+        }
+      });
+      return;
     }
 
     // Send FILL_FORM to active tab
