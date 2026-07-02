@@ -4,7 +4,7 @@
  * Constructs strict zero-temperature JSON prompts and enforces [NEED_INPUT] fallbacks.
  */
 
-const LLM_API_URL = 'http://localhost:8080/v1/chat/completions';
+const LLM_API_URL = 'http://127.0.0.1:8080/v1/chat/completions';
 
 /**
  * Pings the local LLM server to verify health status.
@@ -15,7 +15,7 @@ async function checkLlamaServerHealth() {
     const timeout = setTimeout(() => controller.abort(), 2000);
     
     // Check models endpoint or root
-    const response = await fetch('http://localhost:8080/v1/models', {
+    const response = await fetch('http://127.0.0.1:8080/v1/models', {
       method: 'GET',
       signal: controller.signal
     }).catch(async () => {
@@ -118,7 +118,7 @@ ${JSON.stringify(fieldsToAnalyze, null, 2)}
 Return ONLY a JSON object: {"identifier_1": "answer_1", "identifier_2": "[NEED_INPUT]"}`;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), 120000);
 
   let response;
   try {
@@ -145,13 +145,27 @@ Return ONLY a JSON object: {"identifier_1": "answer_1", "identifier_2": "[NEED_I
   }
 
   const data = await response.json();
-  let content = data.choices && data.choices[0] ? data.choices[0].message.content.trim() : '';
+  const msg = data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message : {};
+  let content = ((msg.content || '') + '\n' + (msg.reasoning_content || '')).trim();
+
+  // Strip chain of thought reasoning blocks like <think>...</think>
+  content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
   // Clean markdown fences if model hallucinated them despite prompt
   if (content.startsWith('```json')) {
     content = content.replace(/^```json/, '').replace(/```$/, '').trim();
   } else if (content.startsWith('```')) {
     content = content.replace(/^```/, '').replace(/```$/, '').trim();
+  }
+
+  const jsonMatch = content.match(/(\{[\s\S]*?\})/g);
+  if (jsonMatch) {
+    for (let i = jsonMatch.length - 1; i >= 0; i--) {
+      try {
+        const parsed = JSON.parse(jsonMatch[i]);
+        return parsed;
+      } catch (e) {}
+    }
   }
 
   try {
@@ -285,4 +299,5 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   }
+
 });

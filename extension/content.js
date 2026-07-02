@@ -432,24 +432,47 @@
       .replace(/\n{3,}/g, '\n\n')
       .replace(/[ \t]+/g, ' ')
       .trim()
-      .slice(0, 2000);
+      .slice(0, 15000);
 
-    // 5. Multi-Pattern YOE extraction
+    // 5. Multi-Pattern & Word-Number YOE extraction
     if (!yoeRequirements) {
-      const searchSource = cleanedJd + ' ' + (document.body ? document.body.innerText : '');
+      const rawText = cleanedJd + ' ' + (document.body ? document.body.innerText : '');
+      // Convert common word numbers so regex finds written numbers like "three to five years" or "four plus years"
+      const normalizedText = rawText
+        .replace(/\bone\b/gi, '1')
+        .replace(/\btwo\b/gi, '2')
+        .replace(/\bthree\b/gi, '3')
+        .replace(/\bfour\b/gi, '4')
+        .replace(/\bfive\b/gi, '5')
+        .replace(/\bsix\b/gi, '6')
+        .replace(/\bseven\b/gi, '7')
+        .replace(/\beight\b/gi, '8')
+        .replace(/\bnine\b/gi, '9')
+        .replace(/\bten\b/gi, '10')
+        .replace(/\bplus\b/gi, '+');
+
       const patterns = [
-        /\b(\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|professional|software|industry|work|hands-on|engineering|technical))?\s+exp/i,
-        /\b(\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|professional|software|industry|work|hands-on|engineering|technical))?\s+exp/i,
-        /(?:experience|exp)[:\s]+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?\s*(?:years?|yrs?))/i,
-        /(?:at least|minimum of|minimum)\s+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?\s*(?:years?|yrs?))/i,
+        /\b(?:minimum requirement of|minimum of|at least|requires?|requiring|typically reflects)\s+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?)\s*(?:years?|yrs?)/i,
+        /\b(\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:post-graduate|relevant|professional|commercial|software|industry|work|hands-on|engineering|technical|direct|progressive))*\s*(?:experience|exp|background)/i,
+        /\b(\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:post-graduate|relevant|professional|commercial|software|industry|work|hands-on|engineering|technical|direct|progressive))*\s*(?:experience|exp|background)/i,
+        /(?:experience|exp|qualifications)[:\s]+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?\s*(?:years?|yrs?))/i,
         /\b(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?)\s*(?:years?|yrs?)\b/i
       ];
       for (const pat of patterns) {
-        const m = searchSource.match(pat);
-        if (m && m[1]) {
-          yoeRequirements = m[1].replace(/\s+/g, '').trim();
-          break;
+        let matchResult;
+        const regex = new RegExp(pat.source, pat.flags + (pat.flags.includes('g') ? '' : 'g'));
+        while ((matchResult = regex.exec(normalizedText)) !== null) {
+          if (matchResult[1]) {
+            const numVal = parseFloat(matchResult[1]);
+            // Ignore large numbers > 30 (e.g. 160 years of company experience or 50 years history)
+            if (!isNaN(numVal) && numVal > 30) {
+              continue;
+            }
+            yoeRequirements = matchResult[1].replace(/\s+/g, '').trim();
+            break;
+          }
         }
+        if (yoeRequirements) break;
       }
     }
 
@@ -621,7 +644,7 @@
             overflow-y: auto;
           }
         </style>
-        <div class="launcher-pill" id="pill" title="Open LoopBack AI Assistant">
+        <div class="launcher-pill" id="pill" title="Open LoopBack AI Assistant" style="display: none !important;">
           <span class="launcher-icon">⚡</span>
           <span class="launcher-text">LoopBack</span>
         </div>
