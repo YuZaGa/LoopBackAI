@@ -22,6 +22,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentAnswers = {};
   let masterProfile = {};
   let knowledgeBank = {};
+  let notionToken = '';
+  let notionDbId = '';
 
   // DOM Elements
   const tabBtns = document.querySelectorAll('.tab-btn');
@@ -73,7 +75,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // 1. STORAGE LOAD & INITIALIZATION
   // ==========================================
   async function loadStorage() {
-    const data = await chrome.storage.local.get(['profile', 'knowledgeBank']);
+    const data = await chrome.storage.local.get(['profile', 'knowledgeBank', 'notionToken', 'notionDbId']);
+    notionToken = data.notionToken || '';
+    notionDbId = data.notionDbId || '';
+    const inputToken = document.getElementById('setting-notion-token');
+    const inputDb = document.getElementById('setting-notion-db');
+    if (inputToken) inputToken.value = notionToken;
+    if (inputDb) inputDb.value = notionDbId;
 
     masterProfile = data.profile || {
       fullName: 'Alex Rivera',
@@ -548,10 +556,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         platform: currentMetadata.platform,
         position: currentMetadata.position,
         outcome: 'Pending',
-        applicationDate: new Date().toISOString().split('T')[0]
+        applicationDate: new Date().toISOString().split('T')[0],
+        notionToken,
+        notionDbId
       };
 
-      const res = await fetch('http://localhost:1234/api/sync', {
+      const res = await fetch('http://127.0.0.1:1234/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -754,6 +764,7 @@ CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdow
       btnTrackNotion.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">Syncing to Notion...</span>`;
 
       try {
+        const storageData = await chrome.storage.local.get(['notionToken', 'notionDbId']);
         const payload = {
           companyName,
           position,
@@ -762,10 +773,12 @@ CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdow
           applicationDate,
           jobUrl,
           yoeRequirements,
-          jobDescription
+          jobDescription,
+          notionToken: storageData.notionToken || '',
+          notionDbId: storageData.notionDbId || ''
         };
 
-        const response = await fetch('http://localhost:1234/api/sync', {
+        const response = await fetch('http://127.0.0.1:1234/api/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -774,7 +787,7 @@ CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdow
         const data = await response.json();
         if (data.success) {
           if (data.mock) {
-            showToast('📌 Recorded locally! (Configure NOTION_TOKEN in .env to sync to live database)');
+            showToast('📌 Recorded locally! (Configure NOTION_TOKEN in ⚙️ Settings to sync to live database)');
           } else {
             showToast('✅ Job tracked to Notion Database successfully!');
           }
@@ -787,6 +800,53 @@ CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdow
       } finally {
         btnTrackNotion.disabled = false;
         btnTrackNotion.innerHTML = `<span class="btn-icon">📌</span><span class="btn-text">Track Job to Notion</span>`;
+      }
+    });
+  }
+
+  const btnSettingsToggle = document.getElementById('btn-settings-toggle');
+  const btnCloseSettings = document.getElementById('btn-close-settings');
+  const btnSaveSettings = document.getElementById('btn-save-settings');
+  const settingsPanel = document.getElementById('settings-panel');
+
+  if (btnSettingsToggle && settingsPanel) {
+    btnSettingsToggle.addEventListener('click', () => {
+      settingsPanel.style.display = settingsPanel.style.display === 'none' ? 'block' : 'none';
+    });
+  }
+  if (btnCloseSettings && settingsPanel) {
+    btnCloseSettings.addEventListener('click', () => {
+      settingsPanel.style.display = 'none';
+    });
+  }
+  if (btnSaveSettings) {
+    btnSaveSettings.addEventListener('click', async () => {
+      const tokenVal = document.getElementById('setting-notion-token')?.value?.trim() || '';
+      const dbVal = document.getElementById('setting-notion-db')?.value?.trim() || '';
+      notionToken = tokenVal;
+      notionDbId = dbVal;
+      await chrome.storage.local.set({ notionToken, notionDbId });
+      btnSaveSettings.disabled = true;
+      btnSaveSettings.innerText = '⏳ Testing...';
+      try {
+        const res = await fetch('http://127.0.0.1:1234/api/config-test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notionToken, notionDbId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('✅ Saved & Connected: ' + data.message);
+          setTimeout(() => { if (settingsPanel) settingsPanel.style.display = 'none'; }, 1500);
+        } else {
+          showToast('⚠️ Saved, but test failed: ' + (data.error || 'Check Token/DB ID'));
+        }
+      } catch (e) {
+        showToast('📌 Saved locally! (Start local bridge on port 1234 to verify live connection)');
+        setTimeout(() => { if (settingsPanel) settingsPanel.style.display = 'none'; }, 1500);
+      } finally {
+        btnSaveSettings.disabled = false;
+        btnSaveSettings.innerText = 'Save & Test Connection';
       }
     });
   }

@@ -14,8 +14,8 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 // Initialize Notion Client lazily or check environment variables
-const getNotionClient = () => {
-  const token = process.env.NOTION_TOKEN;
+const getNotionClient = (customToken) => {
+  const token = customToken || process.env.NOTION_TOKEN;
   if (!token || token === 'secret_xxx') {
     return null;
   }
@@ -38,6 +38,23 @@ app.get('/health', (req, res) => {
     port: PORT,
     timestamp: new Date().toISOString(),
   });
+});
+
+// Config Test Endpoint
+app.post('/api/config-test', async (req, res) => {
+  try {
+    const { notionToken, notionDbId } = req.body;
+    const client = getNotionClient(notionToken);
+    const dbId = notionDbId || process.env.NOTION_DATABASE_ID;
+    if (!client || !dbId || dbId === 'xxx') {
+      return res.status(400).json({ success: false, error: 'Missing Notion Token or Database ID' });
+    }
+    const db = await client.databases.retrieve({ database_id: dbId });
+    return res.status(200).json({ success: true, message: `Connected to DB: ${db.title?.[0]?.plain_text || 'Database'}` });
+  } catch (err) {
+    console.error('Config test failed:', err);
+    return res.status(400).json({ success: false, error: err.message || 'Invalid Notion Token or Database ID' });
+  }
 });
 
 // Helper function to chunk large text blocks into Notion paragraphs (< 2000 chars)
@@ -191,74 +208,66 @@ app.post('/api/sync', async (req, res) => {
       outcome = 'Pending',
       applicationDate = new Date().toISOString().split('T')[0],
       yoeRequirements = '',
+      notionToken,
+      notionDbId,
     } = req.body;
 
-    const notion = getNotionClient();
-    const databaseId = process.env.NOTION_DATABASE_ID;
+    const notion = getNotionClient(notionToken);
+    const databaseId = notionDbId || process.env.NOTION_DATABASE_ID;
 
     if (!notion || !databaseId || databaseId === 'xxx') {
-      console.log('⚠️ [Mock Sync] Notion not fully configured in .env. Logging payload locally:');
+      console.log('⚠️ [Mock Sync] Notion credentials not provided. Logging payload locally:');
       console.log(JSON.stringify({ companyName, position, platform, outcome, applicationDate, jobUrl, yoeRequirements }, null, 2));
       return res.status(200).json({
         success: true,
         mock: true,
-        message: 'Application recorded locally (Notion credentials not configured yet in .env)',
+        message: 'Application recorded locally (Configure Notion token & database ID in extension ⚙️ Settings)',
         data: { companyName, position, platform, outcome, applicationDate, yoeRequirements },
       });
     }
 
-    // Prepare properties matching user's exact Notion Database schema
-    const properties = {
-      Name: {
-        title: [
-          {
-            text: {
-              content: companyName,
-            },
-          },
-        ],
-      },
-      Outcome: {
-        select: {
-          name: outcome || 'Pending',
-        },
-      },
-      'Application Date': {
-        date: {
-          start: applicationDate,
-        },
-      },
-      Platform: {
-        select: {
-          name: platform || 'Linkedin',
-        },
-      },
-      Position: {
-        rich_text: [
-          {
-            text: {
-              content: position,
-            },
-          },
-        ],
-      },
-      'YOE requirements': {
-        rich_text: [
-          {
-            text: {
-              content: yoeRequirements || '',
-            },
-          },
-        ],
-      },
-    };
+    // Retrieve user's database schema first to dynamically adapt property names and types
+    console.log(`📡 Inspecting schema for Notion Database: ${databaseId}`);
+    const dbInfo = await notion.databases.retrieve({ database_id: databaseId });
+    const dbProps = dbInfo.properties || {};
+    const properties = {};
 
-    // Add Job Link only if valid URL provided
-    if (jobUrl && (jobUrl.startsWith('http://') || jobUrl.startsWith('https://'))) {
-      properties['Job Link'] = {
-        url: jobUrl,
+    // 1. Every database has exactly ONE title property
+    const titlePropName = Object.keys(dbProps).find(k => dbProps[k].type === 'title');
+    if (titlePropName) {
+      properties[titlePropName] = {
+        title: [{ text: { content: companyName || 'Unknown Company' } }],
       };
     }
+
+    // 2. Helper to dynamically populate properties based on their actual schema type
+    const setProp = (candidateNames, val) => {
+      if (!val) return;
+      const targetName = Object.keys(dbProps).find(k =>
+        candidateNames.some(c => c.toLowerCase() === k.toLowerCase())
+      );
+      if (!targetName || targetName === titlePropName) return; // Skip if non-existent or already set
+
+      const type = dbProps[targetName].type;
+      if (type === 'rich_text') {
+        properties[targetName] = { rich_text: [{ text: { content: String(val) } }] };
+      } else if (type === 'select') {
+        properties[targetName] = { select: { name: String(val) } };
+      } else if (type === 'multi_select') {
+        properties[targetName] = { multi_select: [{ name: String(val) }] };
+      } else if (type === 'date') {
+        properties[targetName] = { date: { start: String(val) } };
+      } else if (type === 'url') {
+        properties[targetName] = { url: String(val) };
+      }
+    };
+
+    setProp(['Outcome', 'Status', 'State'], outcome || 'Pending');
+    setProp(['Platform', 'Source', 'Job Board'], platform || 'Linkedin');
+    setProp(['Application Date', 'Date Applied', 'Date', 'Applied Date'], applicationDate);
+    setProp(['Position', 'Role', 'Job Title', 'Title'], position);
+    setProp(['YOE requirements', 'YOE', 'Experience', 'Years of Experience'], yoeRequirements);
+    setProp(['Job Link', 'URL', 'Link', 'Job URL'], jobUrl && (jobUrl.startsWith('http://') || jobUrl.startsWith('https://')) ? jobUrl : null);
 
     const children = createMarkdownBlocks(jobDescription);
 

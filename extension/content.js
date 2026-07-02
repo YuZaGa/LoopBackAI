@@ -1034,7 +1034,7 @@
             const platform = root.querySelector('#track-platform')?.value || 'Linkedin';
             const outcome = root.querySelector('#track-outcome')?.value || 'Pending';
             const applicationDate = root.querySelector('#track-date')?.value || new Date().toISOString().split('T')[0];
-            const jobUrl = root.querySelector('#track-url')?.value?.trim() || '';
+            const jobUrl = root.querySelector('#track-url')?.value?.trim() || window.location.href;
             const yoeRequirements = root.querySelector('#track-yoe')?.value?.trim() || '';
             const jobDescription = root.querySelector('#track-jd')?.value?.trim() || '';
 
@@ -1042,6 +1042,7 @@
             btnTrackNotion.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">Syncing to Notion...</span>`;
 
             try {
+              const storageData = await chrome.storage.local.get(['notionToken', 'notionDbId']);
               const payload = {
                 companyName,
                 position,
@@ -1050,10 +1051,12 @@
                 applicationDate,
                 jobUrl,
                 yoeRequirements,
-                jobDescription
+                jobDescription,
+                notionToken: storageData.notionToken || '',
+                notionDbId: storageData.notionDbId || ''
               };
 
-              const response = await fetch('http://localhost:1234/api/sync', {
+              const response = await fetch('http://127.0.0.1:1234/api/sync', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -1062,7 +1065,7 @@
               const data = await response.json();
               if (data.success) {
                 if (data.mock) {
-                  showToast('📌 Recorded locally! (Configure NOTION_TOKEN in .env to sync)');
+                  showToast('📌 Recorded locally! (Configure NOTION_TOKEN in Settings to sync)');
                 } else {
                   showToast('✅ Job tracked to Notion Database successfully!');
                 }
