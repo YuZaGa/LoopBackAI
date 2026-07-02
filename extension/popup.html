@@ -72,9 +72,12 @@
     <main class="content-area">
       <!-- TAB 0: STANDALONE JOB TRACKER -->
       <section id="tab-tracker" class="tab-pane active">
-        <div class="tracker-header">
-          <h3>Gleaned Job Details</h3>
-          <button id="btn-re-glean" class="btn-small" title="Scrape page again">🔄 Re-Glean</button>
+        <div class="tracker-actions-top" style="display: flex; gap: 8px; margin-bottom: 12px; align-items: center;">
+          <button id="btn-track-notion" class="btn-glow primary-btn" style="flex: 1; padding: 10px 14px; margin: 0;">
+            <span class="btn-icon">📌</span>
+            <span class="btn-text">Track Job to Notion</span>
+          </button>
+          <button id="btn-re-glean" class="icon-btn" style="background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; width: 38px; height: 38px; font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer;" title="Re-glean job details from webpage">🔄</button>
         </div>
 
         <form id="tracker-form" class="form-grid">
@@ -130,17 +133,9 @@
 
           <div class="form-group">
             <label for="track-jd">Job Description (Page Content)</label>
-            <textarea id="track-jd" rows="4" placeholder="Gleaned job description..."></textarea>
+            <textarea id="track-jd" rows="3" placeholder="Gleaned job description..."></textarea>
           </div>
         </form>
-
-        <div class="hero-action" style="margin-top: 16px;">
-          <button id="btn-track-notion" class="btn-glow primary-btn">
-            <span class="btn-icon">📌</span>
-            <span class="btn-text">Track Job to Notion</span>
-          </button>
-          <p class="helper-text">Saves directly to your connected Notion database.</p>
-        </div>
       </section>
 
       <!-- TAB 1: AUTOFILL & REVIEW DRAWER -->

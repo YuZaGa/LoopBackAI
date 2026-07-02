@@ -5,6 +5,8 @@
 [![Node.js Bridge](https://img.shields.io/badge/Node.js-Express%20Bridge-339933.svg)](#)
 [![Privacy: 100% Local](https://img.shields.io/badge/Privacy-100%25%20Local-brightgreen.svg)](#)
 
+![LoopBack AI Preview](assets/preview.png)
+
 A highly optimized, fully private browser extension and Node.js bridge that automates repetitive job application data entry while maintaining a human-in-the-loop verification system.
 
 All data processing occurs locally on your machine via local GGUF models (`llama-server`) and a secure local Express server, ensuring **complete data privacy** and **zero API inference costs**.
@@ -109,6 +111,32 @@ node server.js
 3. **Analyze**: Click **Run AI Field Analysis** to scrape form inputs and query the local LLM.
 4. **Review & Fill**: Inspect staging predictions in the popup drawer, answer any missing `[NEED_INPUT]` fields, and click **Confirm & Fill Live Form**.
 5. **Track**: Click **Sync Application to Notion** to save the job post directly to your database.
+
+---
+
+## 📓 Notion Integration & Dynamic Schema Setup
+
+LoopBack AI includes an intelligent **Dynamic Schema Adapter**. You do not need to strictly follow exact column names or data types—our bridge automatically queries your Notion table schema (`notion.databases.retrieve`) and formats the payload structure to match your columns seamlessly!
+
+### 1. Connect Your Credentials in Extension Settings
+1. Click the **⚙️ Gear Icon** at the top right of the LoopBack AI Chrome Extension popup.
+2. Paste your **Notion Internal Integration Token** (`secret_...`).
+3. Paste your 32-character **Notion Database ID** (found in the URL of your Notion database page).
+4. Click **Save & Test Connection**.
+
+### 2. Supported Database Column Auto-Mapping
+When you push a job application, our adapter detects and maps the following properties in your Notion table:
+
+| Property / Concept | Recommended Column Names | Supported Notion Types | Behavior |
+| :--- | :--- | :--- | :--- |
+| **Primary Title** | `Company`, `Company Name`, `Name` | `Title` (Primary Column) | Auto-detected regardless of column name; stores company name. |
+| **Position / Role** | `Position`, `Role`, `Job Title` | `Rich Text` | Stores the applied job title. |
+| **Outcome / Status**| `Outcome`, `Status`, `State` | `Multi-select` or `Select` | Stores application status (defaults to `Pending`). Auto-formats based on your column type. |
+| **Platform / Source**| `Platform`, `Source`, `Job Board`| `Multi-select` or `Select` | Stores source platform (`LinkedIn`, `Greenhouse`, etc.). Auto-formats based on your column type. |
+| **Application Date**| `Application Date`, `Date Applied`| `Date` | Stores the application submission date (`YYYY-MM-DD`). |
+| **Job Link** | `Job Link`, `URL`, `Link` | `URL` | Stores the direct web URL of the job posting. |
+| **Experience Req.** | `YOE requirements`, `Experience` | `Rich Text` | Stores extracted minimum/preferred years of experience. |
+| **Page Content** | *Page Body* | *Markdown Blocks* | The full job description text is automatically added as clean Markdown blocks inside the Notion page! |
 
 ---
 
