@@ -2,9 +2,12 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { Client } = require('@notionhq/client');
+const multer = require('multer');
+const { PDFParse } = require('pdf-parse');
 
 const app = express();
 const PORT = process.env.PORT || 1234;
+const upload = multer({ storage: multer.memoryStorage() });
 
 // Middleware
 app.use(cors());
@@ -71,6 +74,110 @@ function createMarkdownBlocks(text) {
   // Cap at 100 children blocks per Notion API limits
   return blocks.slice(0, 100);
 }
+
+// Resume Parsing Endpoint
+app.post('/api/parse-resume', upload.single('resume'), async (req, res) => {
+  try {
+    let rawText = '';
+
+    if (req.file && req.file.buffer) {
+      const parser = new PDFParse({ data: req.file.buffer });
+      const parsedResult = await parser.getText();
+      rawText = typeof parsedResult === 'string' ? parsedResult : (parsedResult?.text || parsedResult?.pages?.map(p => p.text).join('\n') || '');
+    } else if (req.body && req.body.text) {
+      rawText = req.body.text;
+    }
+
+    if (typeof rawText !== 'string') rawText = String(rawText || '');
+    if (!rawText || rawText.trim().length === 0) {
+      return res.status(400).json({ success: false, error: 'No text found in uploaded resume' });
+    }
+
+    // Heuristic Regex Extractions
+    const emailMatch = rawText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const phoneMatch = rawText.match(/(\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/);
+    const linkedinMatch = rawText.match(/https?:\/\/(www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
+    const githubMatch = rawText.match(/https?:\/\/(www\.)?github\.com\/[a-zA-Z0-9_-]+/i);
+    const yoeMatch = rawText.match(/(\d+)[\+\-\s]*years?/i);
+
+    // Estimate Full Name (usually top 1-2 lines of resume)
+    const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 2);
+    let fullName = 'Applicant Name';
+    for (const line of lines.slice(0, 5)) {
+      if (!line.includes('@') && !line.includes('http') && !/\d{3}/.test(line) && line.length < 40) {
+        fullName = line;
+        break;
+      }
+    }
+
+    // Estimate Skills
+    let skills = 'JavaScript, TypeScript, React, Node.js';
+    const skillsLine = lines.find(l => /^skills[:\s]/i.test(l) || /technologies[:\s]/i.test(l));
+    if (skillsLine) {
+      skills = skillsLine.replace(/^(skills|technologies)[:\s]+/i, '').trim();
+    }
+
+    // Estimate Summary
+    let summary = lines.slice(1, 4).join(' ').slice(0, 300);
+
+    const profile = {
+      fullName,
+      email: emailMatch ? emailMatch[0] : '',
+      phone: phoneMatch ? phoneMatch[0] : '',
+      linkedin: linkedinMatch ? linkedinMatch[0] : '',
+      github: githubMatch ? githubMatch[0] : '',
+      yearsOfExperience: yoeMatch ? `${yoeMatch[1]}+ years` : '3+ years',
+      salaryExpectation: '$140k - $160k USD',
+      noticePeriod: '2 weeks',
+      sponsorship: 'No',
+      summary,
+      skills
+    };
+
+    // Try refining via local LLM if online on port 8080
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      const llmRes = await fetch('http://localhost:8080/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: 'system',
+              content: 'Extract the following JSON fields from the provided resume text: fullName, email, phone, linkedin, github, yearsOfExperience, summary, skills. Return ONLY JSON.'
+            },
+            {
+              role: 'user',
+              content: rawText.slice(0, 3000)
+            }
+          ],
+          temperature: 0.0,
+          max_tokens: 800
+        }),
+        signal: controller.signal
+      }).catch(() => null);
+      clearTimeout(timeout);
+
+      if (llmRes && llmRes.ok) {
+        const llmData = await llmRes.json();
+        let content = llmData.choices?.[0]?.message?.content?.trim() || '';
+        if (content.startsWith('```json')) content = content.replace(/^```json/, '').replace(/```$/, '').trim();
+        else if (content.startsWith('```')) content = content.replace(/^```/, '').replace(/```$/, '').trim();
+        const parsed = JSON.parse(content);
+        Object.assign(profile, parsed);
+      }
+    } catch (llmErr) {
+      // Keep heuristic profile if LLM offline/fails
+    }
+
+    console.log(`📄 Resume Parsed Successfully for: ${profile.fullName}`);
+    return res.status(200).json({ success: true, profile, rawText });
+  } catch (err) {
+    console.error('❌ Resume Parse Error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to parse resume' });
+  }
+});
 
 // Sync Endpoint
 app.post('/api/sync', async (req, res) => {

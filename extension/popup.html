@@ -112,6 +112,32 @@
           <h3>Your Master Resume Profile</h3>
           <button id="btn-save-profile" class="btn-small">Save Profile</button>
         </div>
+
+        <!-- Deep LLM Resume Toolkit -->
+        <div class="llm-toolkit-card">
+          <div class="toolkit-header">
+            <h4>⚡ Bring Your Own LLM (ChatGPT / Claude / Gemini)</h4>
+            <p>Attach your resume in ChatGPT/Claude with our prompt for 100% precision extraction of all career details.</p>
+          </div>
+          
+          <div class="toolkit-step">
+            <span class="step-badge">1</span>
+            <div class="step-content">
+              <span>Copy extraction prompt & attach your resume in LLM chat</span>
+            </div>
+            <button type="button" id="btn-copy-prompt" class="btn-step btn-prompt">📋 Copy Prompt</button>
+          </div>
+
+          <div class="toolkit-step step-column">
+            <div class="step-row">
+              <span class="step-badge">2</span>
+              <span class="step-title">Paste the rich JSON output below & apply:</span>
+            </div>
+            <textarea id="llm-json-input" rows="3" placeholder='Paste JSON object from ChatGPT/Claude here...'></textarea>
+            <button type="button" id="btn-apply-json" class="btn-apply">⚡ Apply JSON to Profile</button>
+          </div>
+        </div>
+
         <form id="profile-form" class="form-grid">
           <div class="form-group">
             <label for="prof-fullname">Full Name</label>
@@ -167,6 +193,9 @@
             <input type="text" id="prof-skills" placeholder="JavaScript, Node.js, React, TypeScript, C++, Express">
           </div>
         </form>
+
+        <!-- Dynamic Career Sections (Employment History, Projects, Education) -->
+        <div id="dynamic-career-sections" class="dynamic-sections-container"></div>
       </section>
 
       <!-- TAB 3: KNOWLEDGE BANK -->

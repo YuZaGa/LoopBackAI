@@ -52,11 +52,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const kbAnswer = document.getElementById('kb-answer');
   const kbRulesList = document.getElementById('kb-rules-list');
 
+  // LLM Resume Toolkit elements
+  const btnCopyPrompt = document.getElementById('btn-copy-prompt');
+  const llmJsonInput = document.getElementById('llm-json-input');
+  const btnApplyJson = document.getElementById('btn-apply-json');
+
   // ==========================================
   // 1. STORAGE LOAD & INITIALIZATION
   // ==========================================
   async function loadStorage() {
     const data = await chrome.storage.local.get(['profile', 'knowledgeBank']);
+
     masterProfile = data.profile || {
       fullName: 'Alex Rivera',
       email: 'alex@example.com',
@@ -82,7 +88,80 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function populateProfileForm() {
     for (const [key, el] of Object.entries(profFields)) {
-      if (el && masterProfile[key]) el.value = masterProfile[key];
+      if (el && masterProfile[key] && typeof masterProfile[key] !== 'object') {
+        el.value = masterProfile[key];
+      }
+    }
+    renderDynamicCareerSections();
+  }
+
+  function renderDynamicCareerSections() {
+    const container = document.getElementById('dynamic-career-sections');
+    if (!container) return;
+    container.innerHTML = '';
+
+    // 1. Employment History
+    if (Array.isArray(masterProfile.employmentHistory) && masterProfile.employmentHistory.length > 0) {
+      const section = document.createElement('div');
+      section.innerHTML = `<div class="dynamic-section-title">💼 Employment History (${masterProfile.employmentHistory.length})</div>`;
+      masterProfile.employmentHistory.forEach(job => {
+        const card = document.createElement('div');
+        card.className = 'dynamic-item-card';
+        const techs = Array.isArray(job.technologies) ? job.technologies.map(t => `<span class="dynamic-badge">${escapeHtml(t)}</span>`).join('') : '';
+        const achs = Array.isArray(job.achievements) && job.achievements.length > 0 ? `<ul class="dynamic-list">${job.achievements.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul>` : '';
+        card.innerHTML = `
+          <div class="dynamic-item-header">
+            <span class="dynamic-item-title">${escapeHtml(job.role || 'Role')}</span>
+            <span class="dynamic-item-sub">${escapeHtml(job.company || 'Company')}</span>
+          </div>
+          <div class="dynamic-item-date">${escapeHtml(job.startDate || '')} - ${escapeHtml(job.endDate || 'Present')} (${escapeHtml(job.duration || '')})</div>
+          ${techs ? `<div class="dynamic-badges">${techs}</div>` : ''}
+          ${achs}
+        `;
+        section.appendChild(card);
+      });
+      container.appendChild(section);
+    }
+
+    // 2. Projects
+    if (Array.isArray(masterProfile.projects) && masterProfile.projects.length > 0) {
+      const section = document.createElement('div');
+      section.innerHTML = `<div class="dynamic-section-title">🚀 Notable Projects (${masterProfile.projects.length})</div>`;
+      masterProfile.projects.forEach(proj => {
+        const card = document.createElement('div');
+        card.className = 'dynamic-item-card';
+        const techs = Array.isArray(proj.technologies) ? proj.technologies.map(t => `<span class="dynamic-badge">${escapeHtml(t)}</span>`).join('') : '';
+        const achs = Array.isArray(proj.achievements) && proj.achievements.length > 0 ? `<ul class="dynamic-list">${proj.achievements.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul>` : '';
+        card.innerHTML = `
+          <div class="dynamic-item-header">
+            <span class="dynamic-item-title">${escapeHtml(proj.name || 'Project')}</span>
+          </div>
+          <div class="dynamic-item-date">${escapeHtml(proj.description || '')}</div>
+          ${techs ? `<div class="dynamic-badges">${techs}</div>` : ''}
+          ${achs}
+        `;
+        section.appendChild(card);
+      });
+      container.appendChild(section);
+    }
+
+    // 3. Education
+    if (Array.isArray(masterProfile.education) && masterProfile.education.length > 0) {
+      const section = document.createElement('div');
+      section.innerHTML = `<div class="dynamic-section-title">🎓 Education</div>`;
+      masterProfile.education.forEach(edu => {
+        const card = document.createElement('div');
+        card.className = 'dynamic-item-card';
+        card.innerHTML = `
+          <div class="dynamic-item-header">
+            <span class="dynamic-item-title">${escapeHtml(edu.degree || 'Degree')} in ${escapeHtml(edu.field || '')}</span>
+            <span class="dynamic-item-sub">${escapeHtml(edu.institution || 'University')}</span>
+          </div>
+          <div class="dynamic-item-date">Graduation: ${escapeHtml(edu.graduationYear || '')} | GPA: ${escapeHtml(edu.gpa || '')}</div>
+        `;
+        section.appendChild(card);
+      });
+      container.appendChild(section);
     }
   }
 
@@ -444,6 +523,74 @@ document.addEventListener('DOMContentLoaded', async () => {
     await chrome.storage.local.set({ profile: masterProfile });
     showToast('✅ Master Profile Saved!');
   });
+
+  // ==========================================
+  // 8.5 ACTION: 2-STEP LLM RESUME TOOLKIT
+  // ==========================================
+  if (btnCopyPrompt) {
+    btnCopyPrompt.addEventListener('click', async () => {
+      const promptText = `You are an expert technical recruiter and AI resume extractor. Analyze the attached (or pasted) resume document and extract EVERY SINGLE DETAIL into a comprehensive JSON object.
+
+1. MUST include these core top-level keys (extract exact text if found, or concise summary):
+{
+  "fullName": "Full legal candidate name",
+  "email": "Primary email address",
+  "phone": "Phone number with area/country code",
+  "linkedin": "Full LinkedIn URL",
+  "github": "Full GitHub or portfolio URL",
+  "yearsOfExperience": "Total professional experience (e.g., '5+ years')",
+  "salaryExpectation": "Expected salary or target compensation",
+  "noticePeriod": "Notice period or immediate availability",
+  "sponsorship": "Either 'Yes' or 'No'",
+  "summary": "Compelling executive professional summary of career and achievements",
+  "skills": "Comprehensive comma-separated list of technical skills, tools, frameworks, languages"
+}
+
+2. IN ADDITION, autonomously extract all detailed career sections into structured top-level keys:
+- "employmentHistory": Array of objects with { "company", "role", "location", "startDate", "endDate", "duration", "achievements": [...] }
+- "education": Array of objects with { "institution", "degree", "field", "graduationYear", "gpa" }
+- "projects": Array of objects with { "name", "description", "technologies", "link" }
+- "certifications": Array of certifications or awards.
+- Plus any other relevant sections found on the resume!
+
+CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdown code blocks.`;
+
+      try {
+        await navigator.clipboard.writeText(promptText);
+        showToast('📋 Comprehensive prompt copied! Attach resume in LLM chat.');
+      } catch (err) {
+        showToast('Failed to copy to clipboard.');
+      }
+    });
+  }
+
+  if (btnApplyJson) {
+    btnApplyJson.addEventListener('click', async () => {
+      let content = llmJsonInput ? llmJsonInput.value.trim() : '';
+      if (!content) {
+        showToast('Please paste the JSON output from your LLM first.');
+        return;
+      }
+
+      if (content.startsWith('```json')) content = content.replace(/^```json/, '').replace(/```$/, '').trim();
+      else if (content.startsWith('```')) content = content.replace(/^```/, '').replace(/```$/, '').trim();
+
+      try {
+        const parsed = JSON.parse(content);
+        for (const [key, val] of Object.entries(parsed)) {
+          if (val !== undefined && val !== null) {
+            masterProfile[key] = typeof val === 'string' ? val.trim() : val;
+          }
+        }
+        populateProfileForm();
+        await chrome.storage.local.set({ profile: masterProfile });
+        if (llmJsonInput) llmJsonInput.value = '';
+        showToast('✨ Master Profile & career history saved with 100% precision!');
+      } catch (err) {
+        showToast('⚠️ Invalid JSON pasted. Make sure to paste valid JSON.');
+      }
+    });
+  }
 
   // ==========================================
   // 9. ACTION: ADD KNOWLEDGE BANK RULE
