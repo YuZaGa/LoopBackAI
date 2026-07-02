@@ -287,92 +287,199 @@
   // 5. JOB DESCRIPTION & METADATA SCRAPER
   // ==========================================
   /**
-   * Extracts Company Name, Job Title/Position, Platform, and first 2,000 chars of JD text.
+   * Extracts Company Name, Job Title/Position, Platform, YOE requirements, and clean JD text.
    */
   function scrapeJobMetadata() {
+    // Only scrape from the top-level window, NEVER from tracking pixels or sub-iframes (like li.protechts.net)
+    if (window !== window.top) {
+      return null;
+    }
+
     const url = window.location.href;
     const lowerUrl = url.toLowerCase();
-    if (lowerUrl.includes('recaptcha') || lowerUrl.includes('turnstile') || lowerUrl.includes('hcaptcha') || lowerUrl.includes('doubleclick') || lowerUrl.includes('googleads')) {
+    if (lowerUrl.includes('recaptcha') || lowerUrl.includes('turnstile') || lowerUrl.includes('hcaptcha') || lowerUrl.includes('protechts')) {
       return null;
     }
     
     // Detect platform
     let platform = 'Website';
-    if (url.includes('linkedin.com')) platform = 'LinkedIn';
+    if (url.includes('linkedin.com')) platform = 'Linkedin';
     else if (url.includes('greenhouse.io')) platform = 'Greenhouse';
     else if (url.includes('lever.co')) platform = 'Lever';
     else if (url.includes('workday.com')) platform = 'Workday';
     else if (url.includes('ashbyhq.com')) platform = 'Ashby';
-    else if (url.includes('smartrecruiters.com')) platform = 'SmartRecruiters';
+    else if (url.includes('smartrecruiters.com')) platform = 'Website';
 
-    // Extract Job Position / Title
+    let companyName = '';
     let position = '';
-    const h1 = document.querySelector('h1');
-    if (h1) {
-      position = h1.innerText.trim();
+    let jdText = '';
+    let yoeRequirements = '';
+
+    // 1. Check Schema.org JSON-LD first (Highest Accuracy when present)
+    try {
+      const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+      for (const s of scripts) {
+        if (!s.innerText) continue;
+        const json = JSON.parse(s.innerText);
+        const items = Array.isArray(json) ? json : (json['@graph'] ? json['@graph'] : [json]);
+        for (const item of items) {
+          if (item['@type'] === 'JobPosting') {
+            if (item.title && !position) position = item.title.trim();
+            if (item.hiringOrganization && item.hiringOrganization.name && !companyName) {
+              companyName = item.hiringOrganization.name.trim();
+            }
+            if (item.description && !jdText) {
+              const tempDiv = document.createElement('div');
+              tempDiv.innerHTML = item.description
+                .replace(/<\/(p|div|section|article|h[1-6]|li)>/gi, '\n\n')
+                .replace(/<br\s*[\/]?>/gi, '\n')
+                .replace(/<li>/gi, '• ');
+              jdText = tempDiv.innerText.trim();
+            }
+            if (item.experienceRequirements) {
+              const exp = typeof item.experienceRequirements === 'string'
+                ? item.experienceRequirements
+                : (item.experienceRequirements.monthsOfExperience ? `${Math.round(item.experienceRequirements.monthsOfExperience/12)}+` : '');
+              if (exp) yoeRequirements = exp;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('JSON-LD parse warning:', e);
+    }
+
+    // 2. Extract Position if still missing (Broad selectors + Fallbacks)
+    if (!position) {
+      const posSelectors = [
+        '.job-details-jobs-unified-top-card__job-title', '.top-card-layout__title',
+        'h1', 'h2.posting-headline', 'h1[class*="title"]', 'h2[class*="title"]'
+      ];
+      for (const sel of posSelectors) {
+        const el = document.querySelector(sel);
+        if (el && el.innerText.trim()) {
+          position = el.innerText.trim();
+          break;
+        }
+      }
     }
     if (!position) {
       position = document.title.split(/[-|–]/)[0].trim();
     }
 
-    // Extract Company Name
-    let companyName = '';
-    // Look for common class names or meta tags
-    const companySelectors = [
-      'a[class*="company"]', 'span[class*="company"]', 'div[class*="company"]',
-      '.topcard__org-name-link', '.job-details-jobs-unified-top-card__company-name',
-      'meta[property="og:site_name"]'
-    ];
-    for (const sel of companySelectors) {
-      const el = document.querySelector(sel);
-      if (el) {
-        companyName = el.getAttribute('content') || el.innerText || '';
-        companyName = companyName.trim();
-        if (companyName) break;
+    // 3. Extract Company Name if still missing (Broad selectors + Platform selectors)
+    if (!companyName) {
+      const companySelectors = [
+        '.job-details-jobs-unified-top-card__company-name a', '.job-details-jobs-unified-top-card__company-name',
+        '.topcard__org-name-link', '.top-card-layout__first-subline .topcard__flavor--black-link',
+        '.company-name', '.main-header .logo', 'a[class*="company"]', 'span[class*="company"]', 'div[class*="company"]',
+        '[data-automation-id="company"]', '._companyName_', 'meta[property="og:site_name"]'
+      ];
+      for (const sel of companySelectors) {
+        const el = document.querySelector(sel);
+        if (el) {
+          const val = el.getAttribute('content') || el.innerText || '';
+          const cleaned = val.replace(/^at\s+/i, '').replace(/logo/i, '').trim();
+          if (cleaned && cleaned !== 'LinkedIn' && cleaned !== 'Greenhouse' && cleaned !== 'Lever') {
+            companyName = cleaned;
+            break;
+          }
+        }
       }
     }
     if (!companyName && document.title.includes(' at ')) {
       const parts = document.title.split(' at ');
-      companyName = parts[1] ? parts[1].split(/[-|–]/)[0].trim() : '';
+      companyName = parts[parts.length - 1].split(/[-|–|\|]/)[0].trim();
+    }
+    if (!companyName && document.title.includes(' - ')) {
+      const parts = document.title.split(' - ');
+      if (parts.length >= 2) {
+        if (parts[0].toLowerCase().includes(position.toLowerCase().slice(0, 8))) {
+          companyName = parts[1].trim();
+        } else {
+          companyName = parts[0].trim();
+        }
+      }
     }
     if (!companyName) {
-      // Fallback to domain name
       companyName = window.location.hostname.replace('www.', '').split('.')[0].toUpperCase();
     }
 
-    // Extract primary Job Description text (up to 2,000 characters)
-    let jdText = '';
-    const jdSelectors = [
-      'div[class*="description"]', 'section[class*="description"]',
-      'div[class*="job-detail"]', '#job-description', '.jobs-description-content'
-    ];
-    for (const sel of jdSelectors) {
-      const el = document.querySelector(sel);
-      if (el && el.innerText.trim().length > 100) {
-        jdText = el.innerText.trim();
-        break;
+    // 4. Extract Job Description text if still missing
+    if (!jdText) {
+      const jdSelectors = [
+        '.jobs-description__content', 'article.jobs-description-content__text',
+        '#job-description', '.jobs-description-content', '#content',
+        '.section-wrapper.page-full-width', '._jobDescription_',
+        'div[class*="description"]', 'section[class*="description"]',
+        'div[class*="job-detail"]'
+      ];
+      for (const sel of jdSelectors) {
+        const el = document.querySelector(sel);
+        if (el && el.innerText.trim().length > 100) {
+          jdText = el.innerText.trim();
+          break;
+        }
+      }
+      if (!jdText) {
+        jdText = document.body.innerText || '';
       }
     }
-    if (!jdText) {
-      jdText = document.body.innerText || '';
-    }
 
-    // Clean and cap at 2,000 characters as per PRD Section 4.1
-    const cleanedJd = jdText.replace(/\s+/g, ' ').trim().slice(0, 2000);
+    // Clean formatting while preserving paragraph line breaks
+    const cleanedJd = jdText
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/[ \t]+/g, ' ')
+      .trim()
+      .slice(0, 2000);
+
+    // 5. Multi-Pattern YOE extraction
+    if (!yoeRequirements) {
+      const searchSource = cleanedJd + ' ' + (document.body ? document.body.innerText : '');
+      const patterns = [
+        /\b(\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|professional|software|industry|work|hands-on|engineering|technical))?\s+exp/i,
+        /\b(\d+(?:\.\d+)?\+?)\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:relevant|professional|software|industry|work|hands-on|engineering|technical))?\s+exp/i,
+        /(?:experience|exp)[:\s]+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?\s*(?:years?|yrs?))/i,
+        /(?:at least|minimum of|minimum)\s+(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?\s*(?:years?|yrs?))/i,
+        /\b(\d+(?:\.\d+)?(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?\+?)\s*(?:years?|yrs?)\b/i
+      ];
+      for (const pat of patterns) {
+        const m = searchSource.match(pat);
+        if (m && m[1]) {
+          yoeRequirements = m[1].replace(/\s+/g, '').trim();
+          break;
+        }
+      }
+    }
 
     return {
       companyName,
       position,
       platform,
-      jobUrl: url,
+      jobUrl: window.location.href,
+      yoeRequirements,
       jobDescription: cleanedJd
     };
   }
+
+  window.__loopbackGleanJob = function() {
+    return scrapeJobMetadata();
+  };
 
   // ==========================================
   // 6. CHROME MESSAGE LISTENER
   // ==========================================
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'GLEAN_JOB') {
+      if (window !== window.top) {
+        return false;
+      }
+      const metadata = scrapeJobMetadata();
+      sendResponse({ success: true, metadata });
+      return true;
+    }
+
     if (request.action === 'SCAN_FORM') {
       const fields = scanFormFields();
       const metadata = scrapeJobMetadata();
@@ -854,8 +961,104 @@
           });
         }
 
+        // Standalone Job Tracker
+        const btnReGlean = root.querySelector('#btn-re-glean');
+        const btnTrackNotion = root.querySelector('#btn-track-notion');
+
+        function populateSidebarTrackerForm(meta) {
+          if (!meta) return;
+          const trackCompany = root.querySelector('#track-company');
+          const trackPosition = root.querySelector('#track-position');
+          const trackPlatform = root.querySelector('#track-platform');
+          const trackYoe = root.querySelector('#track-yoe');
+          const trackUrl = root.querySelector('#track-url');
+          const trackJd = root.querySelector('#track-jd');
+          const trackDate = root.querySelector('#track-date');
+
+          if (trackCompany && meta.companyName) trackCompany.value = meta.companyName;
+          if (trackPosition && meta.position) trackPosition.value = meta.position;
+          if (trackPlatform && meta.platform) {
+            Array.from(trackPlatform.options).forEach(opt => {
+              if (opt.value.toLowerCase() === meta.platform.toLowerCase()) {
+                trackPlatform.value = opt.value;
+              }
+            });
+          }
+          if (trackYoe && meta.yoeRequirements) trackYoe.value = meta.yoeRequirements;
+          if (trackUrl && meta.jobUrl) trackUrl.value = meta.jobUrl;
+          if (trackJd && meta.jobDescription) trackJd.value = meta.jobDescription;
+          if (trackDate && !trackDate.value) {
+            trackDate.value = new Date().toISOString().split('T')[0];
+          }
+        }
+
+        function gleanSidebarJobDetails() {
+          const meta = scrapeJobMetadata();
+          if (meta) populateSidebarTrackerForm(meta);
+        }
+
+        if (btnReGlean) {
+          btnReGlean.addEventListener('click', () => {
+            gleanSidebarJobDetails();
+            showToast('🔄 Re-gleaned job details from webpage!');
+          });
+        }
+
+        if (btnTrackNotion) {
+          btnTrackNotion.addEventListener('click', async () => {
+            const companyName = root.querySelector('#track-company')?.value?.trim() || 'Unknown Company';
+            const position = root.querySelector('#track-position')?.value?.trim() || 'Untitled Position';
+            const platform = root.querySelector('#track-platform')?.value || 'Linkedin';
+            const outcome = root.querySelector('#track-outcome')?.value || 'Pending';
+            const applicationDate = root.querySelector('#track-date')?.value || new Date().toISOString().split('T')[0];
+            const jobUrl = root.querySelector('#track-url')?.value?.trim() || '';
+            const yoeRequirements = root.querySelector('#track-yoe')?.value?.trim() || '';
+            const jobDescription = root.querySelector('#track-jd')?.value?.trim() || '';
+
+            btnTrackNotion.disabled = true;
+            btnTrackNotion.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">Syncing to Notion...</span>`;
+
+            try {
+              const payload = {
+                companyName,
+                position,
+                platform,
+                outcome,
+                applicationDate,
+                jobUrl,
+                yoeRequirements,
+                jobDescription
+              };
+
+              const response = await fetch('http://localhost:1234/api/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+              });
+
+              const data = await response.json();
+              if (data.success) {
+                if (data.mock) {
+                  showToast('📌 Recorded locally! (Configure NOTION_TOKEN in .env to sync)');
+                } else {
+                  showToast('✅ Job tracked to Notion Database successfully!');
+                }
+              } else {
+                showToast(`❌ Sync error: ${data.error || 'Unknown error'}`);
+              }
+            } catch (err) {
+              showToast('❌ Failed to reach Notion Sync Bridge (localhost:1234)');
+              console.error(err);
+            } finally {
+              btnTrackNotion.disabled = false;
+              btnTrackNotion.innerHTML = `<span class="btn-icon">📌</span><span class="btn-text">Track Job to Notion</span>`;
+            }
+          });
+        }
+
         loadData();
         pingStatus();
+        gleanSidebarJobDetails();
       }
 
       function toggleSidebar(forceState) {

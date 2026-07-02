@@ -537,15 +537,17 @@ body.sidebar-mode .status-pills {
   background: #f1f5f9;
 }
 
-/* Master Profile Form Grid */
-.profile-header {
+/* Master Profile & Job Tracker Form Grid */
+.profile-header,
+.tracker-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
 }
 
-.profile-header h3 {
+.profile-header h3,
+.tracker-header h3 {
   font-size: 14px;
   color: #0f172a;
   font-weight: 600;

@@ -668,7 +668,131 @@ CRITICAL: Return ONLY raw, valid JSON without any conversational text or markdow
     showToast('Rule added to Knowledge Bank!');
   });
 
+  // ==========================================
+  // 10. ACTION: STANDALONE JOB TRACKER
+  // ==========================================
+  const btnReGlean = document.getElementById('btn-re-glean');
+  const btnTrackNotion = document.getElementById('btn-track-notion');
+
+  function populateTrackerForm(meta) {
+    if (!meta) return;
+    const trackCompany = document.getElementById('track-company');
+    const trackPosition = document.getElementById('track-position');
+    const trackPlatform = document.getElementById('track-platform');
+    const trackYoe = document.getElementById('track-yoe');
+    const trackUrl = document.getElementById('track-url');
+    const trackJd = document.getElementById('track-jd');
+    const trackDate = document.getElementById('track-date');
+
+    if (trackCompany && meta.companyName) trackCompany.value = meta.companyName;
+    if (trackPosition && meta.position) trackPosition.value = meta.position;
+    if (trackPlatform && meta.platform) {
+      // Find matching option or set value
+      Array.from(trackPlatform.options).forEach(opt => {
+        if (opt.value.toLowerCase() === meta.platform.toLowerCase()) {
+          trackPlatform.value = opt.value;
+        }
+      });
+    }
+    if (trackYoe && meta.yoeRequirements) trackYoe.value = meta.yoeRequirements;
+    if (trackUrl && meta.jobUrl) trackUrl.value = meta.jobUrl;
+    if (trackJd && meta.jobDescription) trackJd.value = meta.jobDescription;
+    if (trackDate && !trackDate.value) {
+      trackDate.value = new Date().toISOString().split('T')[0];
+    }
+  }
+
+  function gleanJobDetails() {
+    if (isSidebarMode) {
+      chrome.runtime.sendMessage({ action: 'SIDEBAR_GLEAN_JOB' }, res => {
+        if (res && res.success && res.metadata) {
+          populateTrackerForm(res.metadata);
+        }
+      });
+      return;
+    }
+
+    chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
+      if (!tabs || !tabs[0] || tabs[0].url.startsWith('chrome://')) return;
+      chrome.tabs.sendMessage(tabs[0].id, { action: 'GLEAN_JOB' }, { frameId: 0 }, res => {
+        if (chrome.runtime.lastError || !res || !res.metadata) {
+          // If no content script or error, try executing directly on frame 0
+          chrome.scripting.executeScript({
+            target: { tabId: tabs[0].id, frameIds: [0] },
+            func: () => typeof window.__loopbackGleanJob === 'function' ? window.__loopbackGleanJob() : null
+          }, results => {
+            if (results && results[0] && results[0].result) {
+              populateTrackerForm(results[0].result);
+            }
+          });
+        } else {
+          populateTrackerForm(res.metadata);
+        }
+      });
+    });
+  }
+
+  if (btnReGlean) {
+    btnReGlean.addEventListener('click', () => {
+      gleanJobDetails();
+      showToast('🔄 Re-gleaned job details from webpage!');
+    });
+  }
+
+  if (btnTrackNotion) {
+    btnTrackNotion.addEventListener('click', async () => {
+      const companyName = document.getElementById('track-company')?.value?.trim() || 'Unknown Company';
+      const position = document.getElementById('track-position')?.value?.trim() || 'Untitled Position';
+      const platform = document.getElementById('track-platform')?.value || 'Linkedin';
+      const outcome = document.getElementById('track-outcome')?.value || 'Pending';
+      const applicationDate = document.getElementById('track-date')?.value || new Date().toISOString().split('T')[0];
+      const jobUrl = document.getElementById('track-url')?.value?.trim() || '';
+      const yoeRequirements = document.getElementById('track-yoe')?.value?.trim() || '';
+      const jobDescription = document.getElementById('track-jd')?.value?.trim() || '';
+
+      btnTrackNotion.disabled = true;
+      btnTrackNotion.innerHTML = `<span class="btn-icon">⏳</span><span class="btn-text">Syncing to Notion...</span>`;
+
+      try {
+        const payload = {
+          companyName,
+          position,
+          platform,
+          outcome,
+          applicationDate,
+          jobUrl,
+          yoeRequirements,
+          jobDescription
+        };
+
+        const response = await fetch('http://localhost:1234/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        if (data.success) {
+          if (data.mock) {
+            showToast('📌 Recorded locally! (Configure NOTION_TOKEN in .env to sync to live database)');
+          } else {
+            showToast('✅ Job tracked to Notion Database successfully!');
+          }
+        } else {
+          showToast(`❌ Sync error: ${data.error || 'Unknown error'}`);
+        }
+      } catch (err) {
+        showToast('❌ Failed to reach Notion Sync Bridge (localhost:1234)');
+        console.error(err);
+      } finally {
+        btnTrackNotion.disabled = false;
+        btnTrackNotion.innerHTML = `<span class="btn-icon">📌</span><span class="btn-text">Track Job to Notion</span>`;
+      }
+    });
+  }
+
   // Initial load
   await loadStorage();
   await pingServers();
+  gleanJobDetails();
 });

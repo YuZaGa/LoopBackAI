@@ -186,10 +186,11 @@ app.post('/api/sync', async (req, res) => {
       companyName = 'Unknown Company',
       jobUrl = '',
       jobDescription = '',
-      platform = 'Website',
+      platform = 'Linkedin',
       position = 'Untitled Position',
       outcome = 'Pending',
       applicationDate = new Date().toISOString().split('T')[0],
+      yoeRequirements = '',
     } = req.body;
 
     const notion = getNotionClient();
@@ -197,16 +198,16 @@ app.post('/api/sync', async (req, res) => {
 
     if (!notion || !databaseId || databaseId === 'xxx') {
       console.log('⚠️ [Mock Sync] Notion not fully configured in .env. Logging payload locally:');
-      console.log(JSON.stringify({ companyName, position, platform, outcome, applicationDate, jobUrl }, null, 2));
+      console.log(JSON.stringify({ companyName, position, platform, outcome, applicationDate, jobUrl, yoeRequirements }, null, 2));
       return res.status(200).json({
         success: true,
         mock: true,
         message: 'Application recorded locally (Notion credentials not configured yet in .env)',
-        data: { companyName, position, platform, outcome, applicationDate },
+        data: { companyName, position, platform, outcome, applicationDate, yoeRequirements },
       });
     }
 
-    // Prepare properties matching PRD Section 4.3
+    // Prepare properties matching user's exact Notion Database schema
     const properties = {
       Name: {
         title: [
@@ -229,7 +230,7 @@ app.post('/api/sync', async (req, res) => {
       },
       Platform: {
         select: {
-          name: platform || 'Website',
+          name: platform || 'Linkedin',
         },
       },
       Position: {
@@ -237,6 +238,15 @@ app.post('/api/sync', async (req, res) => {
           {
             text: {
               content: position,
+            },
+          },
+        ],
+      },
+      'YOE requirements': {
+        rich_text: [
+          {
+            text: {
+              content: yoeRequirements || '',
             },
           },
         ],

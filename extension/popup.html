@@ -33,7 +33,10 @@
 
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
-      <button class="tab-btn active" data-tab="tab-autofill">
+      <button class="tab-btn active" data-tab="tab-tracker">
+        <span>📌</span> Job Tracker
+      </button>
+      <button class="tab-btn" data-tab="tab-autofill">
         <span>📋</span> AI Mapping
       </button>
       <button class="tab-btn" data-tab="tab-profile">
@@ -46,8 +49,81 @@
 
     <!-- Main Content Area -->
     <main class="content-area">
+      <!-- TAB 0: STANDALONE JOB TRACKER -->
+      <section id="tab-tracker" class="tab-pane active">
+        <div class="tracker-header">
+          <h3>Gleaned Job Details</h3>
+          <button id="btn-re-glean" class="btn-small" title="Scrape page again">🔄 Re-Glean</button>
+        </div>
+
+        <form id="tracker-form" class="form-grid">
+          <div class="form-group">
+            <label for="track-company">Company Name (Title)</label>
+            <input type="text" id="track-company" placeholder="e.g. Ananta Altitude">
+          </div>
+
+          <div class="form-group">
+            <label for="track-position">Position</label>
+            <input type="text" id="track-position" placeholder="e.g. SE / Backend Engineer">
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="track-platform">Platform</label>
+              <select id="track-platform">
+                <option value="Linkedin">Linkedin</option>
+                <option value="Greenhouse">Greenhouse</option>
+                <option value="Lever">Lever</option>
+                <option value="Workday">Workday</option>
+                <option value="Ashby">Ashby</option>
+                <option value="Website">Website</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="track-outcome">Outcome</label>
+              <select id="track-outcome">
+                <option value="Pending">Pending</option>
+                <option value="Applied">Applied</option>
+                <option value="Interviewing">Interviewing</option>
+                <option value="Offered">Offered</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="track-date">Application Date</label>
+              <input type="date" id="track-date">
+            </div>
+            <div class="form-group">
+              <label for="track-yoe">YOE Requirements</label>
+              <input type="text" id="track-yoe" placeholder="e.g. 1-5">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="track-url">Job Link</label>
+            <input type="text" id="track-url" placeholder="https://...">
+          </div>
+
+          <div class="form-group">
+            <label for="track-jd">Job Description (Page Content)</label>
+            <textarea id="track-jd" rows="4" placeholder="Gleaned job description..."></textarea>
+          </div>
+        </form>
+
+        <div class="hero-action" style="margin-top: 16px;">
+          <button id="btn-track-notion" class="btn-glow primary-btn">
+            <span class="btn-icon">📌</span>
+            <span class="btn-text">Track Job to Notion</span>
+          </button>
+          <p class="helper-text">Saves directly to your connected Notion database.</p>
+        </div>
+      </section>
+
       <!-- TAB 1: AUTOFILL & REVIEW DRAWER -->
-      <section id="tab-autofill" class="tab-pane active">
+      <section id="tab-autofill" class="tab-pane">
         <!-- Job Context Card -->
         <div class="card job-overview-card" id="job-overview" style="display: none;">
           <div class="card-header">

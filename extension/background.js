@@ -258,4 +258,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   }
+
+  if (request.action === 'SIDEBAR_GLEAN_JOB') {
+    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+      const targetTabId = sender.tab ? sender.tab.id : (tabs && tabs[0] ? tabs[0].id : null);
+      if (!targetTabId) {
+        sendResponse({ success: false });
+        return;
+      }
+      chrome.tabs.sendMessage(targetTabId, { action: 'GLEAN_JOB' }, { frameId: 0 }, response => {
+        if (chrome.runtime.lastError || !response || !response.metadata) {
+          chrome.scripting.executeScript({
+            target: { tabId: targetTabId, frameIds: [0] },
+            func: () => typeof window.__loopbackGleanJob === 'function' ? window.__loopbackGleanJob() : null
+          }, results => {
+            if (results && results[0] && results[0].result) {
+              sendResponse({ success: true, metadata: results[0].result });
+            } else {
+              sendResponse({ success: false });
+            }
+          });
+        } else {
+          sendResponse({ success: true, metadata: response.metadata });
+        }
+      });
+    });
+    return true;
+  }
 });
